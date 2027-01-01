@@ -1,77 +1,75 @@
 # tokmon
 
-**Minimal terminal monitor for AI APIs: latency, tokens/s, token usage, and health for OpenAI-compatible models and local LLMs, with zero runtime dependencies.**
+**A floating desktop widget for monitoring AI API usage across macOS, Linux, and Windows, with a headless CLI for diagnostics.**
 
-tokmon makes it easy to compare provider availability, latency, throughput, and session token use without a hosted dashboard or telemetry.
+Tokmon shows provider health, request latency, completion throughput, token counts, and usage in a compact always-on-top widget. It probes configured OpenAI-compatible endpoints directly from your computer and does not send telemetry.
 
-## Demo
+## Widget styles
 
-```text
-$ tokmon --once
-Provider            Status   Latency    tok/s     Tokens     Last update
-OpenAI              OK       284 ms     3.5       48         12:45:06
-Ollama              OK       72 ms      13.9      31         12:45:06
-```
+The widget opens near the active screen's top-right corner. Drag it to move, resize it within its limits, or release it near a screen corner to snap it into place. Its position and size are saved between runs. Use the tray/menu-bar icon or right-click the widget to show or hide it, open Settings, refresh, or quit.
 
-Run `tokmon` in a terminal to see the central Usage card, rounded frame, dotted dark canvas, live provider table, and session totals. The `solid` style uses the accent as a strong card surface; `glass` uses a subdued translucent-color simulation; `image` paints a PNG behind the card with half-height truecolor cells. Glass is a terminal color simulation, not real blur or alpha compositing.
+| Dark | Light |
+| --- | --- |
+| ![Dark tokmon widget](docs/widget-dark.png) | ![Light tokmon widget](docs/widget-light.png) |
 
-## Install
+| Tinted | Image |
+| --- | --- |
+| ![Tinted tokmon widget](docs/widget-tinted.png) | ![Image tokmon widget](docs/widget-image.png) |
 
-From this directory, choose one:
+Settings offers four styles: **Dark** (default), **Light**, **Tinted**, and **Image**. Tinted uses an editable hex color and selects a foreground color with WCAG AA contrast. Image accepts PNG, JPEG, or WebP and uses a cover crop with an adjustable 0–70% dark overlay (35% by default). A missing or unreadable image falls back to Dark and is reported in Settings. Set the refresh interval there (minimum 1 second). Changes are previewed live and applied only when saved; Cancel discards them.
 
-```sh
-pipx install .
-uv tool install .
-python -m pip install .
-```
+## Install and run
 
-Python 3.11 or newer is required. Runtime code uses only the standard library.
-
-## Quick start
-
-Copy `tokmon.example.toml` to `$XDG_CONFIG_HOME/tokmon/config.toml` (or `~/.config/tokmon/config.toml`) and set the environment variables for providers that need keys:
+Python 3.11 or newer is required. Install tokmon and its Qt 6 widget dependency:
 
 ```sh
-export OPENAI_API_KEY="..."
-tokmon
+python -m pip install ".[gui]"
+tokmon-widget
+```
+
+`python -m pip install .` installs the same dependency. `tokmon` remains available as a command-line diagnostic:
+
+```sh
 tokmon --once
 tokmon --json
 ```
 
-The sample includes OpenAI, Gemini's OpenAI-compatible endpoint, Ollama, and LM Studio. Local endpoints need no API key. A missing or empty configured key marks that provider `NO_KEY` without sending a request.
+Use the system tray/menu-bar menu to access Settings even when the widget is hidden. If no providers are configured, the widget displays that state and offers a shortcut to Settings.
 
-## Customize
+## Provider configuration
 
-The `[ui]` table accepts `style = "solid" | "glass" | "image"`, `accent = "#RRGGBB"`, `background_image = "/path/to/image.png"`, and `token_budget = 100000`. CLI `--style`, `--accent`, and `--image` override those values. Press `t` in the dashboard to cycle styles; image appears in the cycle when an image path is configured.
+Provider definitions stay in the existing TOML file; widget appearance and geometry are stored separately. Copy `tokmon.example.toml` to `$XDG_CONFIG_HOME/tokmon/config.toml` or `~/.config/tokmon/config.toml` and edit the providers. `TOKMON_CONFIG` or the `--config PATH` option overrides that path. The `tokmon-widget` command also accepts `--config PATH`.
 
-An image must be a non-interlaced, 8-bit RGB or RGBA PNG. It is decoded with the standard library and resampled to terminal size. Without `COLORTERM=truecolor` (or `24bit`), or if the image is missing or unsupported, tokmon falls back to glass and displays a short warning. With no truecolor support, ordinary styles use a 16-color terminal fallback; setting `NO_COLOR` disables ANSI color.
+```toml
+[[providers]]
+name = "OpenAI"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"
 
-## Flags
+[[providers]]
+name = "Ollama"
+base_url = "http://localhost:11434/v1"
+model = "llama3.2"
+```
 
-| Flag | Description |
-| --- | --- |
-| `--config PATH` | Read a particular TOML configuration file |
-| `--interval N` | Dashboard refresh interval in seconds (default 5, minimum 1) |
-| `--timeout N` | Per-provider request timeout in seconds (default 10) |
-| `--style solid\|glass\|image` | Override the configured style |
-| `--accent "#RRGGBB"` | Override the accent color |
-| `--image PATH` | Override the configured background PNG |
-| `--once` | Probe once and print a compact table |
-| `--json` | Probe once and print a JSON report |
-| `--version` | Print the installed version |
-| `--help` | Show help |
+Set keys only in environment variables, for example `export OPENAI_API_KEY="..."`. A missing configured key is reported as `NO_KEY` without sending a request. Widget settings are saved to `$XDG_CONFIG_HOME/tokmon/widget.json` (or `~/.config/tokmon/widget.json`) and include style, tint, image, overlay, refresh interval, position, and dimensions. Defaults are used if this file is missing or invalid.
 
-`--config` takes precedence over `TOKMON_CONFIG`, which takes precedence over `$XDG_CONFIG_HOME/tokmon/config.toml` (default `~/.config/tokmon/config.toml`). Each `[[providers]]` entry requires `name`, `base_url`, and `model`; optional `api_key_env` names the environment variable containing the key. Keys themselves belong only in the environment, never in the TOML file.
+## CLI
 
-## Provider behavior and limits
+The existing `tokmon` command remains a terminal dashboard when run interactively and supports diagnostic output for scripts:
 
-Every provider is probed with `POST {base_url}/chat/completions`, a `ping` user message, `max_tokens = 1`, and `stream = false`. tokmon reports total request latency, returned prompt/completion/total usage when present, and completion tokens divided by request latency for tok/s. The Usage percentage uses the latest token rate-limit headers when available; otherwise it is session tokens divided by the configured token budget, capped at 100%. With neither source of usage, it displays `—`.
+```sh
+tokmon --once
+tokmon --json
+tokmon --config ./providers.toml --once
+```
 
-Each probe may generate about one completion token and counts against your provider's rate limit. Error states are `AUTH` (401/403), `RATE` (429), `TIMEOUT`, `ERROR` (including server errors or malformed JSON), and `NO_KEY`. Requests run concurrently so an unresponsive provider does not hold up the others. If no configuration exists, `--once` prints a helpful message and `--json` emits an empty provider list.
+`--interval` controls dashboard refresh cadence (default 5 seconds, minimum 1); `--timeout` sets the per-provider timeout (default 10 seconds). Each probe sends a fixed one-token `ping` request and may consume about one token per provider. Providers are probed concurrently. Statuses include `OK`, `AUTH`, `RATE`, `TIMEOUT`, `ERROR`, and `NO_KEY`.
 
 ## Security and privacy
 
-tokmon has no telemetry and does not persist provider responses. It sends only the configured model and the fixed `ping` prompt to the configured endpoint. API keys are read from named environment variables and are never included in status/error text.
+Tokmon has no telemetry and does not persist provider responses. It sends a minimal request to each configured endpoint. API keys are read only from named environment variables and are never displayed or written to disk. Protect your configuration and environment as you would any application that accesses your API accounts.
 
 ## License
 

@@ -1,0 +1,27 @@
+[[providers]]
+name = "OpenAI"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"
+
+[[providers]]
+name = "Gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+model = "gemini-2.0-flash"
+api_key_env = "GEMINI_API_KEY"
+
+[[providers]]
+name = "Ollama"
+base_url = "http://localhost:11434/v1"
+model = "llama3.2"
+
+[[providers]]
+name = "LM Studio"
+base_url = "http://localhost:1234/v1"
+model = "local-model"
+
+[ui]
+style = "glass"
+accent = "#1e88e5"
+background_image = ""
+token_budget = 100000

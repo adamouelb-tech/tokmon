@@ -21,7 +21,7 @@ from tokmon.cli import _parser, main, resolve_ui
 from tokmon.config import AppConfig, ProviderConfig, UIConfig, load_config, resolve_config_path
 from tokmon.image import decode_png
 from tokmon.probe import probe
-from tokmon.providers import ProviderResult, usage_percent
+from tokmon.providers import ProviderResult, provider_usage, usage_percent
 from tokmon.render import display_width, json_report, render_dashboard, table_lines
 from tokmon.theme import color_enabled
 from tokmon.ui import image_warning
@@ -133,6 +133,47 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.providers[0].model, "env")
             self.assertEqual(config.providers[0].base_url, "http://localhost/v1")
             self.assertEqual((config.ui.style, config.ui.accent, config.ui.token_budget), ("solid", "#abcdef", 64))
+
+    def test_provider_budgets_are_validated_and_optional(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "providers.toml"
+            path.write_text(
+                '[ui]\ntoken_budget=800\n'
+                '[[providers]]\nname="Fallback"\nbase_url="http://localhost/v1"\nmodel="m"\n'
+                '[[providers]]\nname="Custom"\nbase_url="http://localhost/v1"\nmodel="m"\ntoken_budget=200\n',
+                encoding="utf-8",
+            )
+            config = load_config(path)
+            self.assertIsNone(config.providers[0].token_budget)
+            self.assertEqual(config.providers[1].token_budget, 200)
+            self.assertEqual(config.ui.token_budget, 800)
+            fallback_result = ProviderResult("Fallback", total_tokens=200, config=config.providers[0])
+            self.assertEqual(provider_usage(fallback_result, config.ui.token_budget), (25, "session"))
+            for value in ("0", "-1", "1.5", '"100"', "true"):
+                with self.subTest(value=value):
+                    path.write_text(
+                        f'[[providers]]\nname="Bad"\nbase_url="http://localhost/v1"\nmodel="m"\ntoken_budget={value}\n',
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(ValueError, "token_budget must be a positive integer"):
+                        load_config(path)
+
+
+class ProviderUsageTests(unittest.TestCase):
+    def test_api_session_fallback_independence_and_bounds(self):
+        from tokmon.config import ProviderConfig
+
+        one = ProviderResult("one", total_tokens=200, config=ProviderConfig("one", "url", "m", token_budget=1000))
+        two = ProviderResult("two", total_tokens=500, config=ProviderConfig("two", "url", "m", token_budget=2000))
+        api = ProviderResult("api", usage_percent=64, total_tokens=200)
+        no_usage = ProviderResult("empty")
+        self.assertEqual(provider_usage(api, 100), (64, "api"))
+        self.assertEqual(provider_usage(one, 100), (20, "session"))
+        self.assertEqual(provider_usage(two, 100), (25, "session"))
+        self.assertEqual(provider_usage(no_usage, 0), (None, None))
+        self.assertEqual(provider_usage(ProviderResult("zero", usage_percent=-5), 10), (0, "api"))
+        self.assertEqual(provider_usage(ProviderResult("full", usage_percent=150), 10), (100, "api"))
+        self.assertEqual(provider_usage(ProviderResult("default", total_tokens=25), 0), (100, "session"))
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:

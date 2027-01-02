@@ -146,7 +146,11 @@ class TokmonApplication:
             self.settings_window.raise_()
             self.settings_window.activateWindow()
             return
-        self.settings_window = SettingsWindow(self.widget_config)
+        self.settings_window = SettingsWindow(
+            self.widget_config,
+            provider_configs=self.provider_config.providers,
+            default_budget=self.provider_config.ui.token_budget,
+        )
         self.settings_window.config_saved.connect(self._settings_saved)
         self.settings_window.finished.connect(self._settings_closed)
         self.settings_window.show()

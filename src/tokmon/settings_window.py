@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -17,23 +17,55 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSlider,
     QSpinBox,
+    QApplication,
     QVBoxLayout,
     QWidget,
 )
 
+from .config import ProviderConfig
 from .persistence import WidgetConfig
-from .styles import STYLES, TINT_PRESETS, palette_for, validate_color
+from .providers import ProviderResult
+from .styles import STYLES, TINT_PRESETS, palette_for, system_font_family, validate_color
 from .widget import UsageWidget
 
 
 STYLE_LABELS = {"dark": "Dark", "light": "Light", "tinted": "Tinted", "image": "Image"}
+SAMPLE_PROVIDERS = (
+    ProviderConfig("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", token_budget=100000),
+    ProviderConfig("Ollama", "http://localhost:11434/v1", "llama3.2", token_budget=100000),
+    ProviderConfig("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", token_budget=100000),
+)
+
+
+def sample_provider_results(
+    provider_configs: tuple[ProviderConfig, ...] | list[ProviderConfig] = (),
+    default_budget: int = 100000,
+) -> list[ProviderResult]:
+    configs = list(provider_configs[:3])
+    configs.extend(SAMPLE_PROVIDERS[len(configs):])
+    results = []
+    for index, config in enumerate(configs):
+        budget = config.token_budget or default_budget
+        if index == 0:
+            results.append(ProviderResult(
+                config.name, "OK", 284, 32, 8, 40, 64, "12:45:06", config=config,
+            ))
+        elif index == 1:
+            results.append(ProviderResult(
+                config.name, "OK", 72, 220, 5, max(1, round(budget * 0.22)), None, "12:45:06", config=config,
+            ))
+        else:
+            results.append(ProviderResult(
+                config.name, "RATE", 412, 10, 0, 0, 0, "12:45:06", "Rate limit exceeded", config,
+            ))
+    return results
 
 
 class DottedCanvas(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
-        painter.setPen(Qt.GlobalColor.gray)
+        painter.fillRect(self.rect(), QColor("#202124"))
+        painter.setPen(QColor("#3b3e44"))
         for x in range(8, self.width(), 18):
             for y in range(8, self.height(), 18):
                 painter.drawPoint(x, y)
@@ -42,19 +74,30 @@ class DottedCanvas(QWidget):
 class SettingsWindow(QDialog):
     config_saved = Signal(object)
 
-    def __init__(self, config: WidgetConfig, parent=None):
+    def __init__(
+        self,
+        config: WidgetConfig,
+        parent=None,
+        provider_configs: tuple[ProviderConfig, ...] | list[ProviderConfig] = (),
+        default_budget: int = 100000,
+    ):
         super().__init__(parent)
         self.saved_config = config
         self.draft = config
         self.save_error = ""
         self.setWindowTitle("Tokmon Settings")
-        self.setMinimumSize(660, 430)
+        self.resize(960, 760)
+        self.setMinimumSize(900, 690)
         self.setAccessibleName("Tokmon widget settings")
+        application_font = QFont(system_font_family(), 10)
+        if QApplication.instance():
+            QApplication.instance().setFont(application_font)
+        self.setFont(application_font)
         self.setStyleSheet(
             "QDialog { background: #202124; color: #f5f5f7; } "
             "QLabel { color: #f5f5f7; } "
-            "QLineEdit, QComboBox { background: #303238; color: #fff; padding: 7px; border: 1px solid #656870; border-radius: 6px; } "
-            "QLineEdit:focus, QComboBox:focus, QPushButton:focus, QSlider:focus { border: 2px solid #70b7ff; } "
+            "QLineEdit, QComboBox, QSpinBox { background: #303238; color: #fff; padding: 7px; border: 1px solid #656870; border-radius: 6px; } "
+            "QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPushButton:focus, QSlider:focus { border: 2px solid #70b7ff; } "
             "QPushButton { background: #34363c; color: #fff; border: 1px solid #62656c; border-radius: 7px; padding: 7px 10px; } "
             "QPushButton:hover { background: #454850; }"
         )
@@ -65,7 +108,11 @@ class SettingsWindow(QDialog):
         controls = QWidget()
         controls.setMinimumWidth(255)
         form = QFormLayout(controls)
-        form.setVerticalSpacing(14)
+        form.setVerticalSpacing(10)
+
+        appearance_heading = QLabel("Appearance")
+        appearance_heading.setStyleSheet("font-size: 15px; font-weight: 600; color: #ffffff; padding-top: 5px;")
+        form.addRow(appearance_heading)
 
         self.style_combo = QComboBox()
         for style in STYLES:
@@ -108,16 +155,20 @@ class SettingsWindow(QDialog):
         opacity_widget.setLayout(opacity_row)
         form.addRow(self._label("Image overlay", self.opacity_slider), opacity_widget)
 
+        self.warning_label = QLabel()
+        self.warning_label.setStyleSheet("color: #ffcc80;")
+        self.warning_label.setWordWrap(True)
+        form.addRow("", self.warning_label)
+
+        behavior_heading = QLabel("Behavior")
+        behavior_heading.setStyleSheet("font-size: 15px; font-weight: 600; color: #ffffff; padding-top: 5px;")
+        form.addRow(behavior_heading)
+
         self.interval_spin = QSpinBox()
         self.interval_spin.setRange(1, 3600)
         self.interval_spin.setSuffix(" s")
         self.interval_spin.setAccessibleName("Refresh interval in seconds")
         form.addRow(self._label("Refresh interval", self.interval_spin), self.interval_spin)
-
-        self.warning_label = QLabel()
-        self.warning_label.setStyleSheet("color: #ffcc80;")
-        self.warning_label.setWordWrap(True)
-        form.addRow("", self.warning_label)
 
         buttons = QHBoxLayout()
         self.reset_button = QPushButton("Reset")
@@ -134,9 +185,9 @@ class SettingsWindow(QDialog):
         root.addWidget(controls, 1)
 
         self.preview = UsageWidget(config, preview=True)
-        self.preview.set_results([], 100000)
-        self.preview.setMinimumSize(300, 194)
-        self.preview.setMaximumSize(400, 270)
+        self.preview.set_results(sample_provider_results(provider_configs, default_budget), default_budget)
+        self.preview.setMinimumSize(340, self.preview.height())
+        self.preview.setMaximumWidth(360)
         root.addWidget(self.preview, 1, Qt.AlignmentFlag.AlignCenter)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

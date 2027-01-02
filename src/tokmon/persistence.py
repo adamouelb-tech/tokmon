@@ -43,9 +43,9 @@ def load_widget_config(path: str | Path | None = None, environ: dict[str, str] |
         validate_opacity(config.overlay_opacity)
         if isinstance(config.interval_seconds, bool) or not isinstance(config.interval_seconds, int) or config.interval_seconds < 1:
             raise ValueError("invalid refresh interval")
-        if isinstance(config.width, bool) or not isinstance(config.width, int) or not 280 <= config.width <= 620:
+        if isinstance(config.width, bool) or not isinstance(config.width, int) or not 300 <= config.width <= 520:
             raise ValueError("invalid widget width")
-        if isinstance(config.height, bool) or not isinstance(config.height, int) or not 190 <= config.height <= 600:
+        if isinstance(config.height, bool) or not isinstance(config.height, int) or config.height < 1:
             raise ValueError("invalid widget height")
         for coordinate in (config.x, config.y):
             if coordinate is not None and (isinstance(coordinate, bool) or not isinstance(coordinate, int)):

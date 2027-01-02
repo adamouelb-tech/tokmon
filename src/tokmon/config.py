@@ -12,6 +12,7 @@ class ProviderConfig:
     base_url: str
     model: str
     api_key_env: str = ""
+    token_budget: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,14 @@ def load_config(path: str | Path | None = None, environ: dict[str, str] | None =
             raise ValueError(f"provider {index + 1} is missing {exc.args[0]}") from exc
         if not name or not url or not model:
             raise ValueError(f"provider {index + 1} name, base_url, and model cannot be empty")
-        providers.append(ProviderConfig(name, url.rstrip("/"), model, str(item.get("api_key_env", "")).strip()))
+        token_budget = item.get("token_budget")
+        if token_budget is not None and (
+            isinstance(token_budget, bool) or not isinstance(token_budget, int) or token_budget <= 0
+        ):
+            raise ValueError(f"provider {index + 1} token_budget must be a positive integer")
+        providers.append(
+            ProviderConfig(name, url.rstrip("/"), model, str(item.get("api_key_env", "")).strip(), token_budget)
+        )
     raw_ui = data.get("ui", {})
     if not isinstance(raw_ui, dict):
         raise ValueError("'ui' must be a table")

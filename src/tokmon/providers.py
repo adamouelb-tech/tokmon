@@ -31,3 +31,13 @@ def usage_percent(results: list[ProviderResult], token_budget: int) -> float | N
             return min(100.0, max(0.0, result.usage_percent))
     tokens = sum(item.total_tokens for item in results)
     return min(100.0, max(0.0, tokens * 100 / max(1, token_budget))) if tokens else None
+
+
+def provider_usage(result: ProviderResult, default_budget: int) -> tuple[float | None, str | None]:
+    if result.usage_percent is not None:
+        return min(100.0, max(0.0, result.usage_percent)), "api"
+    if result.total_tokens <= 0:
+        return None, None
+    configured_budget = result.config.token_budget if result.config else None
+    budget = configured_budget if configured_budget is not None else default_budget
+    return min(100.0, max(0.0, result.total_tokens * 100 / max(1, budget))), "session"

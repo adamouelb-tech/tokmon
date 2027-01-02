@@ -20,8 +20,11 @@ class ProviderCardLayout:
     name: QRect
     model: QRect
     ring: QRect
-    usage: QRect
+    usage_box: QRect
+    usage_label: QRect
+    usage_source: QRect
     metrics: tuple[QRect, QRect, QRect]
+    state_pill: QRect
     state: QRect
     error: QRect
     updated: QRect
@@ -43,28 +46,53 @@ class WidgetLayout:
 
 def layout_provider_card(card: QRect) -> ProviderCardLayout:
     pad = DESIGN.card_padding
-    ring = QRect(card.right() - pad - DESIGN.ring_diameter + 1, card.top() + pad, DESIGN.ring_diameter, DESIGN.ring_diameter)
     left = card.left() + pad
-    right = ring.left() - DESIGN.spacing_2
+    right = card.right() - pad + 1
+    inner_width = max(1, right - left)
     top = card.top() + pad
-    available = max(0, right - left)
-    row_height = 18
-    metrics_top = top + 65
-    metric_width = max(1, (card.width() - 2 * pad) // 3)
+
+    header_height = 30
+    usage_top = top + header_height + 6
+    usage_height = 42
+    usage_box = QRect(left, usage_top, inner_width, usage_height)
+    ring = QRect(
+        usage_box.right() - 9 - DESIGN.ring_diameter + 1,
+        usage_box.top() + (usage_height - DESIGN.ring_diameter) // 2,
+        DESIGN.ring_diameter,
+        DESIGN.ring_diameter,
+    )
+
+    metrics_top = usage_box.bottom() + 1 + 6
+    metrics_height = 40
+    metric_gap = 6
+    metric_width = max(1, (inner_width - 2 * metric_gap) // 3)
+    metrics = tuple(
+        QRect(left + index * (metric_width + metric_gap), metrics_top, metric_width, metrics_height)
+        for index in range(3)
+    )
+
+    footer_height = 16
+    footer_top = card.bottom() - pad - footer_height + 1
+    updated_width = 58
+    updated = QRect(right - updated_width, footer_top, updated_width, footer_height)
+    pill_width = 62
+    state_pill = QRect(left, footer_top, min(pill_width, inner_width), footer_height)
+    error_left = state_pill.right() + 1 + 6
+    error = QRect(error_left, footer_top, max(0, updated.left() - error_left - 4), footer_height)
     return ProviderCardLayout(
         card=card,
-        status_dot=QRect(left, top + 6, 8, 8),
-        name=QRect(left + 14, top, max(1, available - 14), row_height),
-        model=QRect(left + 14, top + row_height, max(1, available - 14), 16),
+        status_dot=QRect(left, top + 5, 8, 8),
+        name=QRect(left + 15, top - 1, max(1, inner_width - 15), 19),
+        model=QRect(left + 15, top + 17, max(1, inner_width - 15), 13),
         ring=ring,
-        usage=QRect(left, top + 43, max(1, available), 18),
-        metrics=tuple(
-            QRect(left + index * metric_width, metrics_top, metric_width, 32)
-            for index in range(3)
-        ),
-        state=QRect(left, card.bottom() - pad - 18 + 1, max(1, available * 2 // 3), 18),
-        error=QRect(left + 54, card.bottom() - pad - 18 + 1, max(1, available - 120), 18),
-        updated=QRect(card.right() - pad - 76 + 1, card.bottom() - pad - 18 + 1, 76, 18),
+        usage_box=usage_box,
+        usage_label=QRect(usage_box.left() + 10, usage_box.top() + 6, max(1, ring.left() - usage_box.left() - 16), 11),
+        usage_source=QRect(usage_box.left() + 10, usage_box.top() + 18, max(1, ring.left() - usage_box.left() - 16), 18),
+        metrics=metrics,
+        state_pill=state_pill,
+        state=state_pill.adjusted(6, 0, -6, 0),
+        error=error,
+        updated=updated,
     )
 
 
@@ -200,6 +228,7 @@ class UsageWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedWidth(self.config.width)
         self.setMinimumHeight(180)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus if preview else Qt.FocusPolicy.StrongFocus)
         self.resize(self.config.width, self._layout.height)
         self.setAccessibleName("Tokmon provider usage widget")
         self.setAccessibleDescription("Provider cards show independent API usage, request health, latency, throughput, and tokens.")
@@ -221,12 +250,15 @@ class UsageWidget(QWidget):
         if not preview:
             self._restore_position()
         self._relayout()
+        if not preview:
+            self.setFocus()
 
     def _make_button(self, kind: str, name: str, description: str) -> QToolButton:
         button = QToolButton(self)
         button.setText(name if kind == "empty" else "")
         button.setIconSize(QSize(18, 18))
         button.setAutoRaise(True)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus if self.preview else Qt.FocusPolicy.TabFocus)
         button.setAccessibleName(name)
         button.setAccessibleDescription(description)
         button.setToolTip(description)
@@ -312,12 +344,18 @@ class UsageWidget(QWidget):
         for key, target in self._ring_to.items():
             start = self._ring_from.get(key, target)
             self._ring_current[key] = start + (target - start) * ease
-        scroll_elapsed = (now - self._scroll_start) / self._scroll_duration if self._scroll_start else 1.0
-        scroll_progress = min(1.0, max(0.0, scroll_elapsed))
-        scroll_ease = 1 - (1 - scroll_progress) ** 3
-        if scroll_progress < 1:
-            self._scroll_offset = round(self._scroll_from + (self._scroll_to - self._scroll_from) * scroll_ease)
-            self._relayout()
+        if self._scroll_start:
+            scroll_elapsed = (now - self._scroll_start) / self._scroll_duration
+            scroll_progress = min(1.0, max(0.0, scroll_elapsed))
+            if scroll_progress < 1:
+                scroll_ease = 1 - (1 - scroll_progress) ** 3
+                self._scroll_offset = round(self._scroll_from + (self._scroll_to - self._scroll_from) * scroll_ease)
+                self._relayout()
+            else:
+                self._scroll_offset = self._scroll_to
+                self._scroll_start = 0.0
+        else:
+            scroll_progress = 1.0
         if progress >= 1:
             self._ring_current.update(self._ring_to)
             self._ring_start = 0.0
@@ -413,9 +451,14 @@ class UsageWidget(QWidget):
         )
         painter.drawImage(bounds, scaled, QRectF(source))
 
-    def _font(self, points: float, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
-        scale = max(0.9, min(1.12, self.width() / 340))
-        return QFont(system_font_family(), max(8, round(points * scale)), weight)
+    def _font(self, points: float, weight: QFont.Weight = QFont.Weight.Normal, tracking: float = 0.0) -> QFont:
+        scale = max(0.92, min(1.12, self.width() / 340))
+        font = QFont(system_font_family())
+        font.setPointSizeF(max(6.8, points * scale))
+        font.setWeight(weight)
+        if tracking:
+            font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, tracking * scale)
+        return font
 
     def _paint_header(self, painter: QPainter, palette: Palette) -> None:
         painter.save()
@@ -423,14 +466,16 @@ class UsageWidget(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 140))
             painter.drawRoundedRect(QRectF(self._layout.header.adjusted(-4, 0, 4, 0)), 12, 12)
-        self._set_text(painter, palette.foreground, self._font(14, QFont.Weight.DemiBold))
         header = self._layout.header
-        painter.drawText(QRect(header.left(), header.top(), 70, header.height()), Qt.AlignmentFlag.AlignVCenter, "Tokmon")
+        title_font = self._font(15.5, QFont.Weight.DemiBold)
+        self._set_text(painter, palette.foreground, title_font)
+        painter.drawText(QRect(header.left(), header.top(), 74, header.height()), Qt.AlignmentFlag.AlignVCenter, "Tokmon")
+        title_width = painter.fontMetrics().horizontalAdvance("Tokmon")
         ok_count = sum(result.status == "OK" for result in self.results)
         total_tokens = sum(result.total_tokens for result in self.results)
         summary = f"{ok_count}/{len(self.results)} OK · {total_tokens} tokens" if self.results else "0/0 OK · 0 tokens"
-        summary_rect = QRect(header.left() + 76, header.top(), max(1, header.width() - 126), header.height())
-        painter.setFont(self._font(8))
+        summary_rect = QRect(header.left() + title_width + 10, header.top(), max(1, header.width() - title_width - 62), header.height())
+        painter.setFont(self._font(8.5))
         summary = painter.fontMetrics().elidedText(summary, Qt.TextElideMode.ElideRight, summary_rect.width())
         painter.setPen(QColor(palette.muted))
         painter.drawText(summary_rect, Qt.AlignmentFlag.AlignVCenter, summary)
@@ -467,14 +512,17 @@ class UsageWidget(QWidget):
         painter.setPen(QPen(border, 1))
         painter.drawPath(card_path)
 
-        font = self._font(10, QFont.Weight.DemiBold)
-        self._set_text(painter, palette.foreground, font)
+        self._set_text(painter, palette.foreground, self._font(10.8, QFont.Weight.DemiBold))
         name = painter.fontMetrics().elidedText(result.name, Qt.TextElideMode.ElideRight, layout.name.width())
         painter.drawText(layout.name, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
         model = result.config.model if result.config else "Model unavailable"
         painter.setFont(self._font(8))
         painter.setPen(QColor(palette.muted))
-        painter.drawText(layout.model, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, painter.fontMetrics().elidedText(model, Qt.TextElideMode.ElideRight, layout.model.width()))
+        painter.drawText(
+            layout.model,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            painter.fontMetrics().elidedText(model, Qt.TextElideMode.ElideRight, layout.model.width()),
+        )
         dot_color = QColor(status_color(result.status, palette.surface, palette.foreground))
         if self.refreshing:
             pulse = 0.72 + 0.28 * (0.5 + 0.5 * math.sin(time.monotonic() * math.tau / 1.8))
@@ -484,49 +532,91 @@ class UsageWidget(QWidget):
         painter.drawEllipse(QRectF(layout.status_dot))
 
         value, source = provider_usage(result, self.token_budget)
-        usage = "Usage —" if value is None else f"Usage {value:.0f}% · {'API' if source == 'api' else 'session'}"
-        painter.setFont(self._font(9, QFont.Weight.Medium))
-        painter.setPen(QColor(palette.foreground))
-        painter.drawText(layout.usage, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, usage)
-        self._paint_ring(painter, layout.ring, self._ring_current.get(result.name, value or 0), result.status, palette)
+        self._paint_panel(painter, layout.usage_box, palette)
+        painter.setFont(self._font(6.8, QFont.Weight.DemiBold, 0.6))
+        painter.setPen(QColor(palette.muted))
+        painter.drawText(layout.usage_label, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "USAGE")
+        source_text = {"api": "Rate limit", "session": "Session budget"}.get(source or "", "No usage data")
+        painter.setFont(self._font(9.2, QFont.Weight.Medium))
+        painter.setPen(QColor(palette.foreground if source else palette.muted))
+        painter.drawText(
+            layout.usage_source,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            painter.fontMetrics().elidedText(source_text, Qt.TextElideMode.ElideRight, layout.usage_source.width()),
+        )
+        ring_value = value if value is None else self._ring_current.get(result.name, value)
+        self._paint_ring(painter, layout.ring, ring_value, result.status, palette)
+
         metrics = (
             ("LATENCY", f"{result.latency_ms:.0f} ms" if result.latency_ms is not None else "—"),
             ("TOK/S", f"{result.tokens_per_second:.1f}" if result.tokens_per_second is not None else "—"),
             ("TOKENS", f"{result.total_tokens}" if result.total_tokens else "—"),
         )
         for metric_rect, (label, metric_value) in zip(layout.metrics, metrics):
-            painter.setFont(self._font(7, QFont.Weight.DemiBold))
+            self._paint_panel(painter, metric_rect, palette)
+            label_rect = QRect(metric_rect.left() + 8, metric_rect.top() + 5, max(1, metric_rect.width() - 16), 11)
+            painter.setFont(self._font(6.6, QFont.Weight.DemiBold, 0.5))
             painter.setPen(QColor(palette.muted))
-            painter.drawText(metric_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, label)
-            value_rect = QRect(metric_rect.left(), metric_rect.top() + 13, metric_rect.width(), 18)
-            painter.setFont(self._font(9, QFont.Weight.Medium))
+            painter.drawText(label_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)
+            value_rect = QRect(metric_rect.left() + 8, metric_rect.top() + 16, max(1, metric_rect.width() - 16), 18)
+            painter.setFont(self._font(10, QFont.Weight.DemiBold))
             painter.setPen(QColor(palette.foreground))
-            painter.drawText(value_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, painter.fontMetrics().elidedText(metric_value, Qt.TextElideMode.ElideRight, value_rect.width()))
+            painter.drawText(
+                value_rect,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                painter.fontMetrics().elidedText(metric_value, Qt.TextElideMode.ElideRight, value_rect.width()),
+            )
 
         state_color = status_color(result.status, palette.surface, palette.foreground)
-        painter.setFont(self._font(8, QFont.Weight.DemiBold))
+        pill_path = QPainterPath()
+        pill_path.addRoundedRect(QRectF(layout.state_pill).adjusted(0.5, 0.5, -0.5, -0.5), layout.state_pill.height() / 2, layout.state_pill.height() / 2)
+        pill_fill = QColor(palette.foreground)
+        pill_fill.setAlpha(DESIGN.panel_fill_alpha)
+        painter.fillPath(pill_path, pill_fill)
+        pill_border = QColor(state_color)
+        pill_border.setAlpha(90)
+        painter.setPen(QPen(pill_border, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(pill_path)
+        painter.setFont(self._font(7.2, QFont.Weight.DemiBold))
         painter.setPen(QColor(state_color))
-        painter.drawText(layout.state, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, result.status)
-        if result.error:
-            painter.setFont(self._font(7))
+        painter.drawText(layout.state, Qt.AlignmentFlag.AlignCenter, result.status)
+        if result.error and layout.error.width() > 20:
+            painter.setFont(self._font(7.2))
             painter.setPen(QColor(palette.muted))
-            painter.drawText(layout.error, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, painter.fontMetrics().elidedText(result.error, Qt.TextElideMode.ElideRight, layout.error.width()))
-        painter.setFont(self._font(7))
+            painter.drawText(
+                layout.error,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                painter.fontMetrics().elidedText(result.error, Qt.TextElideMode.ElideRight, layout.error.width()),
+            )
+        painter.setFont(self._font(7.2))
         painter.setPen(QColor(palette.muted))
         painter.drawText(layout.updated, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, result.updated)
         painter.restore()
 
+    def _paint_panel(self, painter: QPainter, rect: QRect, palette: Palette) -> None:
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), DESIGN.panel_radius, DESIGN.panel_radius)
+        fill = QColor(palette.foreground)
+        fill.setAlpha(DESIGN.panel_fill_alpha)
+        painter.fillPath(path, fill)
+        border = QColor(palette.foreground)
+        border.setAlpha(DESIGN.panel_border_alpha)
+        painter.setPen(QPen(border, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
     def _paint_ring(self, painter: QPainter, rect: QRect, value: float | None, status: str, palette: Palette) -> None:
         ring_rect = QRectF(rect).adjusted(2.5, 2.5, -2.5, -2.5)
         base = QColor(palette.muted)
-        base.setAlpha(100)
+        base.setAlpha(95)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(base, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         painter.drawEllipse(ring_rect)
         if value is not None and status == "OK":
             painter.setPen(QPen(QColor(palette.accent), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             painter.drawArc(ring_rect, 90 * 16, -round(360 * 16 * value / 100))
-        self._set_text(painter, palette.foreground, self._font(9, QFont.Weight.DemiBold))
+        self._set_text(painter, palette.foreground, self._font(8.2, QFont.Weight.DemiBold))
         shown = "—" if value is None else f"{value:.0f}%"
         painter.drawText(QRectF(rect), Qt.AlignmentFlag.AlignCenter, shown)
 

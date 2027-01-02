@@ -95,11 +95,15 @@ class SettingsWindow(QDialog):
         self.setFont(application_font)
         self.setStyleSheet(
             "QDialog { background: #202124; color: #f5f5f7; } "
-            "QLabel { color: #f5f5f7; } "
-            "QLineEdit, QComboBox, QSpinBox { background: #303238; color: #fff; padding: 7px; border: 1px solid #656870; border-radius: 6px; } "
+            "QLabel { color: #d6d8df; font-size: 13px; } "
+            "QLabel[heading=\"true\"] { color: #ffffff; font-size: 17px; font-weight: 600; } "
+            "QLineEdit, QComboBox, QSpinBox { background: #2c2f35; color: #fff; padding: 8px 10px; border: 1px solid #565a63; border-radius: 8px; min-height: 20px; } "
+            "QLineEdit:hover, QComboBox:hover, QSpinBox:hover { border-color: #7b808b; } "
             "QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPushButton:focus, QSlider:focus { border: 2px solid #70b7ff; } "
-            "QPushButton { background: #34363c; color: #fff; border: 1px solid #62656c; border-radius: 7px; padding: 7px 10px; } "
-            "QPushButton:hover { background: #454850; }"
+            "QPushButton { background: #34373e; color: #fff; border: 1px solid #5f636d; border-radius: 8px; padding: 8px 14px; } "
+            "QPushButton:hover { background: #434752; border-color: #7b808b; } "
+            "QPushButton#primary { background: #2f6fed; border-color: #2f6fed; font-weight: 600; } "
+            "QPushButton#primary:hover { background: #3d7bff; border-color: #3d7bff; }"
         )
         canvas = DottedCanvas(self)
         root = QHBoxLayout(canvas)
@@ -111,7 +115,7 @@ class SettingsWindow(QDialog):
         form.setVerticalSpacing(10)
 
         appearance_heading = QLabel("Appearance")
-        appearance_heading.setStyleSheet("font-size: 15px; font-weight: 600; color: #ffffff; padding-top: 5px;")
+        appearance_heading.setProperty("heading", True)
         form.addRow(appearance_heading)
 
         self.style_combo = QComboBox()
@@ -161,7 +165,7 @@ class SettingsWindow(QDialog):
         form.addRow("", self.warning_label)
 
         behavior_heading = QLabel("Behavior")
-        behavior_heading.setStyleSheet("font-size: 15px; font-weight: 600; color: #ffffff; padding-top: 5px;")
+        behavior_heading.setProperty("heading", True)
         form.addRow(behavior_heading)
 
         self.interval_spin = QSpinBox()
@@ -174,6 +178,7 @@ class SettingsWindow(QDialog):
         self.reset_button = QPushButton("Reset")
         self.cancel_button = QPushButton("Cancel")
         self.save_button = QPushButton("Save")
+        self.save_button.setObjectName("primary")
         self.save_button.setDefault(True)
         buttons.addWidget(self.reset_button)
         buttons.addStretch(1)

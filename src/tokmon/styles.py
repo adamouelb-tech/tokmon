@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -23,10 +24,14 @@ class Design:
     shadow_margin: int = 8
     header_height: int = 38
     footer_height: int = 26
-    card_height: int = 142
+    card_height: int = 168
     card_gap: int = 10
     card_padding: int = 12
-    ring_diameter: int = 44
+    card_radius: int = 16
+    panel_radius: int = 10
+    ring_diameter: int = 34
+    panel_fill_alpha: int = 12
+    panel_border_alpha: int = 22
 
 
 DESIGN = Design()
@@ -35,7 +40,16 @@ DESIGN = Design()
 @lru_cache(maxsize=1)
 def system_font_family() -> str:
     families = set(QFontDatabase.families())
-    for candidate in ("SF Pro Text", "Inter", "Segoe UI", "Noto Sans", "Arial", "Liberation Sans", "DejaVu Sans"):
+    if sys.platform == "darwin" and ".AppleSystemUIFont" in families:
+        return ".AppleSystemUIFont"
+    candidates = (
+        ("SF Pro Text", "Helvetica Neue", "Helvetica", "Arial")
+        if sys.platform == "darwin"
+        else ("Segoe UI Variable Text", "Segoe UI", "Arial")
+        if sys.platform.startswith("win")
+        else ("Inter", "Cantarell", "Noto Sans", "Ubuntu", "DejaVu Sans")
+    )
+    for candidate in candidates:
         if candidate in families:
             return candidate
     default = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()

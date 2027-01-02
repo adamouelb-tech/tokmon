@@ -107,6 +107,15 @@ class WidgetGeometryTests(unittest.TestCase):
                 self.assertTrue(all(card.card.width() == layout.viewport.width() for card in layout.cards))
                 for previous, following in zip(layout.cards, layout.cards[1:]):
                     self.assertGreaterEqual(following.card.top() - previous.card.bottom() - 1, 10)
+                for card in layout.cards:
+                    self.assertTrue(card.card.contains(card.usage_box))
+                    self.assertTrue(card.usage_box.contains(card.ring))
+                    self.assertEqual(len(card.metrics), 3)
+                    for index, metric in enumerate(card.metrics):
+                        self.assertTrue(card.card.contains(metric))
+                        self.assertFalse(metric.intersects(card.usage_box))
+                        for other in card.metrics[index + 1:]:
+                            self.assertFalse(metric.intersects(other))
                 heights[count] = layout.height
         self.assertLess(heights[0], heights[1])
         self.assertLess(heights[1], heights[3])
